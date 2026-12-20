@@ -1,12 +1,14 @@
-# Add project specific R8 rules here.
-# AGP will combine all keep rule files in src/main/keepRules to pass to R8
-#
-# For more details, see
-#   https://d.android.com/r/tools/r8/keep-rules
+# Saját R8 keep szabályok (az AGP a src/main/keepRules/ összes fájlját átadja az R8-nak).
+# A Media3, AppCompat, Material és ZXing a saját consumer-szabályait hozza.
+# Részletek: https://d.android.com/r/tools/r8/keep-rules
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# Név szerint tárolt enumok (StreamType a kamerák JSON-jában, a mentésben és a QR-kódban:
+# type.name / valueOf). Átnevezésük – kézzel vagy az R8 által – a meglévő adatokat törné el.
+-keepclassmembers enum com.example.ipcamapp.** {
+    <fields>;
+    public static **[] values();
+    public static ** valueOf(java.lang.String);
+}
+
+# Az org.json az android.jar része; a unit tesztekhez hozott külön példány ne okozzon figyelmeztetést.
+-dontwarn org.json.**
