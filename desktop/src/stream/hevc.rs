@@ -35,7 +35,6 @@ impl HevcDecoder {
         ctx.set_threading(ff::threading::Config {
             kind: ff::threading::Type::Slice,
             count: 0, // automatikus (CPU-magok száma)
-            ..Default::default()
         });
         let dec = ctx.decoder().video().map_err(|e| e.to_string())?;
         Ok(Self { dec, yuv: ff::frame::Video::empty(), scaler: None })
@@ -52,13 +51,14 @@ impl HevcDecoder {
         // a képkockát (av_frame_unref), így a záró, sikertelen hívás után már nincs mit.
         while self.dec.receive_frame(&mut self.yuv).is_ok() {
             if want {
-                out = self.to_rgba();
+                out = self.convert_frame();
             }
         }
         out
     }
 
-    fn to_rgba(&mut self) -> Option<ColorImage> {
+    /// Az utoljára dekódolt YUV képkocka átalakítása RGBA képpé (a skálázót újrahasznosítja).
+    fn convert_frame(&mut self) -> Option<ColorImage> {
         let src = (self.yuv.format(), self.yuv.width(), self.yuv.height());
         let (_, w, h) = src;
         if w == 0 || h == 0 {
