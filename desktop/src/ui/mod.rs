@@ -39,6 +39,8 @@ pub struct IpCamApp {
     from_grid: bool,
     zoom: Zoom,
     fullscreen: bool,
+    /// Az egér utolsó mozgása / kattintása (a teljes képernyős gombsor ehhez képest rejtőzik el).
+    pointer_active: Instant,
     players: HashMap<String, Player>,
 
     // ---- párbeszédablakok ----
@@ -76,6 +78,7 @@ impl IpCamApp {
             from_grid: false,
             zoom: Zoom::default(),
             fullscreen: false,
+            pointer_active: Instant::now(),
             players: HashMap::new(),
             editor: None,
             confirm: None,
@@ -237,15 +240,21 @@ impl IpCamApp {
 
     fn set_fullscreen(&mut self, ctx: &egui::Context, on: bool) {
         self.fullscreen = on;
+        // belépéskor a gombsor rögtön látszódjon
+        self.pointer_active = Instant::now();
         ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(on));
     }
 
-    /// F11: teljes képernyő be/ki, Esc: kilépés belőle.
+    /// F11: teljes képernyő be/ki, Esc vagy az egér „Vissza” oldalgombja (Extra1):
+    /// kilépés belőle (osztott nézetből nyitott kameránál is rögtön kilép, nem a rácsra vált).
+    /// Egérrel a teljes képernyős gombsor is használható: [IpCamApp::fullscreen_overlay].
     fn handle_keys(&mut self, ctx: &egui::Context) {
         if ctx.input(|i| i.key_pressed(Key::F11)) && self.view != View::Home {
             self.set_fullscreen(ctx, !self.fullscreen);
         }
-        if self.fullscreen && (self.view == View::Home || ctx.input(|i| i.key_pressed(Key::Escape))) {
+        let exit = ctx
+            .input(|i| i.key_pressed(Key::Escape) || i.pointer.button_pressed(egui::PointerButton::Extra1));
+        if self.fullscreen && (self.view == View::Home || exit) {
             self.set_fullscreen(ctx, false);
         }
     }
@@ -318,6 +327,9 @@ impl eframe::App for IpCamApp {
             egui::Frame::central_panel(&ctx.global_style()).inner_margin(6.0)
         };
         egui::CentralPanel::default_margins().frame(frame).show(ui, |ui| self.central(ui, &mut actions));
+        if self.fullscreen {
+            self.fullscreen_overlay(&ctx);
+        }
 
         for a in actions {
             self.apply(&ctx, a);
