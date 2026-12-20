@@ -4,9 +4,9 @@
 //! előtt a VPS/SPS/PPS-sel – ezt a libavcodec közvetlenül, parser nélkül elfogadja.
 
 use eframe::egui::ColorImage;
-use ffmpeg_next as ff;
-use ff::util::format::Pixel;
 use ff::software::scaling;
+use ff::util::format::Pixel;
+use ffmpeg_next as ff;
 
 pub(super) struct HevcDecoder {
     dec: ff::decoder::Video,
@@ -35,7 +35,6 @@ impl HevcDecoder {
         ctx.set_threading(ff::threading::Config {
             kind: ff::threading::Type::Slice,
             count: 0, // automatikus (CPU-magok száma)
-            ..Default::default()
         });
         let dec = ctx.decoder().video().map_err(|e| e.to_string())?;
         Ok(Self { dec, yuv: ff::frame::Video::empty(), scaler: None })
@@ -52,21 +51,21 @@ impl HevcDecoder {
         // a képkockát (av_frame_unref), így a záró, sikertelen hívás után már nincs mit.
         while self.dec.receive_frame(&mut self.yuv).is_ok() {
             if want {
-                out = self.to_rgba();
+                out = self.convert_frame();
             }
         }
         out
     }
 
-    fn to_rgba(&mut self) -> Option<ColorImage> {
+    /// Az utoljára dekódolt YUV képkocka átalakítása RGBA képpé (a skálázót újrahasznosítja).
+    fn convert_frame(&mut self) -> Option<ColorImage> {
         let src = (self.yuv.format(), self.yuv.width(), self.yuv.height());
         let (_, w, h) = src;
         if w == 0 || h == 0 {
             return None;
         }
         if self.scaler.as_ref().is_none_or(|s| s.src != src) {
-            let ctx =
-                scaling::Context::get(src.0, w, h, Pixel::RGBA, w, h, scaling::Flags::BILINEAR).ok()?;
+            let ctx = scaling::Context::get(src.0, w, h, Pixel::RGBA, w, h, scaling::Flags::BILINEAR).ok()?;
             self.scaler = Some(Scaler { ctx, src, out: ff::frame::Video::empty() });
         }
         let s = self.scaler.as_mut()?;

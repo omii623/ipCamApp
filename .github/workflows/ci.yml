@@ -1,0 +1,207 @@
+# Ellenőrző CI a két apphoz (Android: app/, Windows asztali: desktop/). Kiadást NEM készít –
+# a kiadás kézzel történik (aláírt APK / exe feltöltése a GitHub Release-be).
+#
+# Monorepó: a „Változások” job dönti el, melyik platform jobja fusson. A rulesetben csak az
+# összesítő „CI kész” check kötelező – így egy csak-desktopos PR-en sem vár örökké az Android check.
+name: CI
+
+on:
+  # Pushra csak a develop / master ágon; a többi ágat a pull request ellenőrzi (így nem fut kétszer).
+  push:
+    branches: [develop, master]
+  pull_request:
+  workflow_dispatch:
+
+# Ugyanarra az ágra érkező újabb push leállítja a még futó, elavult futást.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    name: Változások
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs:
+      android: ${{ steps.filter.outputs.android }}
+      desktop: ${{ steps.filter.outputs.desktop }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Melyik platform változott?
+        id: filter
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # Push / kézi indítás: mindkettő fut (develop és master mindig teljesen ellenőrzött).
+          if [ "$EVENT" != "pull_request" ]; then
+            echo "android=true" >> "$GITHUB_OUTPUT"
+            echo "desktop=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          files=$(git diff --name-only "$BASE_SHA...$HEAD_SHA")
+          echo "Változott fájlok:"; echo "$files"
+          # A workflow módosítása mindkét platformot újraellenőrzi.
+          if echo "$files" | grep -qE '^(app/|\.github/)'; then a=true; else a=false; fi
+          if echo "$files" | grep -qE '^(desktop/|\.github/)'; then d=true; else d=false; fi
+          echo "android=$a" >> "$GITHUB_OUTPUT"
+          echo "desktop=$d" >> "$GITHUB_OUTPUT"
+          { echo '### Változások'; echo "- Android: $a"; echo "- Desktop: $d"; } >> "$GITHUB_STEP_SUMMARY"
+
+  android:
+    name: Android – unit tesztek, lint, build
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: app # az Android Gradle projekt gyökere
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25' # app/gradle/gradle-daemon-jvm.properties: toolchainVersion=25
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          build-root-directory: app
+
+      # A release build R8-cal fut (zsugorítás + keep szabályok) – a debug nem mutatja meg az R8-hibákat.
+      # Aláíró kulcs nélkül az APK aláíratlan marad, ellenőrzésnek ez elég.
+      - name: Unit tesztek, lint, debug és release (R8) build
+        run: |
+          chmod +x gradlew
+          ./gradlew testDebugUnitTest lintDebug assembleDebug assembleRelease
+
+      - name: Debug APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: ipCamApp-debug-apk
+          path: app/app/build/outputs/apk/debug/*.apk
+          retention-days: 14
+
+      - name: Jelentések (hiba esetén)
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-reports
+          path: |
+            app/app/build/reports/tests/
+            app/app/build/reports/lint-results-debug.html
+          retention-days: 14
+
+  desktop:
+    name: Desktop – fmt, clippy, tesztek, build
+    needs: changes
+    if: needs.changes.outputs.desktop == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: desktop
+        shell: pwsh
+    env:
+      # H.265: statikus FFmpeg a vcpkg-ből (a windows-latest gépen a vcpkg és az LLVM fent van).
+      VCPKG_TRIPLET: x64-windows-static-md
+      VCPKG_BINARY_CACHE: ${{ github.workspace }}\vcpkg-cache
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: vcpkg és LLVM beállítása
+        run: |
+          $root = $env:VCPKG_INSTALLATION_ROOT
+          "VCPKG_ROOT=$root" >> $env:GITHUB_ENV
+          "LIBCLANG_PATH=C:\Program Files\LLVM\bin" >> $env:GITHUB_ENV
+          New-Item -ItemType Directory -Force $env:VCPKG_BINARY_CACHE | Out-Null
+          "VCPKG_BINARY_SOURCES=clear;files,$env:VCPKG_BINARY_CACHE,readwrite" >> $env:GITHUB_ENV
+          # a gyorsítótár kulcsa: a vcpkg portjainak verziója (a runner image frissítésekor változhat)
+          "VCPKG_COMMIT=$(git -C $root rev-parse HEAD)" >> $env:GITHUB_ENV
+
+      # Az FFmpeg fordítása ~15 perc; a kész csomag a gyorsítótárból pár másodperc.
+      - name: vcpkg gyorsítótár
+        uses: actions/cache@v6
+        with:
+          path: ${{ env.VCPKG_BINARY_CACHE }}
+          key: vcpkg-ffmpeg-${{ env.VCPKG_TRIPLET }}-${{ env.VCPKG_COMMIT }}
+
+      - name: FFmpeg (vcpkg)
+        run: |
+          & "$env:VCPKG_ROOT\vcpkg.exe" install "ffmpeg[core,avcodec,avformat,swscale]:$env:VCPKG_TRIPLET"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop
+
+      - name: Formázás (rustfmt)
+        run: cargo fmt --check
+
+      - name: Statikus elemzés (clippy)
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      # Az élő tesztek (tests/live.rs, #[ignore]) kamu kamerát igényelnek – itt kimaradnak.
+      - name: Unit tesztek
+        run: cargo test --locked
+
+      - name: Release build
+        run: cargo build --release --locked
+
+      - name: Exe
+        uses: actions/upload-artifact@v7
+        with:
+          name: ipCamDesktop-exe
+          path: desktop/target/release/ipcam_desktop.exe
+          retention-days: 14
+
+  source-branch:
+    # A master csak kiadáskor változik: oda csak a develop ágból jöhet pull request.
+    name: Forrás ág
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: A master-be csak a develop-ból
+        env:
+          BASE: ${{ github.base_ref }}
+          HEAD: ${{ github.head_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          # Az ág neve önmagában kevés: egy fork „develop” ága is így hívható.
+          if [ "$BASE" = "master" ] && { [ "$HEAD" != "develop" ] || [ "$HEAD_REPO" != "$REPO" ]; }; then
+            echo "::error::A master-be csak ennek a repónak a develop ágából lehet pull requestet nyitni (ez: $HEAD_REPO:$HEAD). Nyisd a PR-t a develop ágra."
+            exit 1
+          fi
+          echo "Rendben: $HEAD → $BASE"
+
+  done:
+    # Ez az egyetlen kötelező check a rulesetekben. A kihagyott (skipped) platformjob rendben van,
+    # csak a hibás vagy megszakított buktat.
+    name: CI kész
+    if: always()
+    needs: [changes, android, desktop, source-branch]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Eredmények
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS"
+          if echo "$RESULTS" | grep -qE '"result": "(failure|cancelled)"'; then
+            echo "::error::Legalább egy CI job hibával vagy megszakítással ért véget."
+            exit 1
+          fi
+          echo "Minden szükséges job rendben (vagy nem kellett futnia)."

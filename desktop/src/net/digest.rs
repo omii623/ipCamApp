@@ -132,14 +132,18 @@ mod tests {
         let url = "rtsp://192.168.1.183:554/mpeg4";
         let h = d.header("DESCRIBE", url, "admin", "123456");
         let ha1 = hash(false, "admin:LIVE555 Streaming Media:123456");
-        let expected = hash(false, &format!("{ha1}:7a6401ac69d1ee3914ad0f40b72ec884:{}", hash(false, &format!("DESCRIBE:{url}"))));
+        let expected = hash(
+            false,
+            &format!("{ha1}:7a6401ac69d1ee3914ad0f40b72ec884:{}", hash(false, &format!("DESCRIBE:{url}"))),
+        );
         assert!(!h.contains("algorithm"), "{h}");
         assert!(h.ends_with(&format!("response=\"{expected}\"")), "{h}");
     }
 
     #[test]
     fn algorithm_kept_at_end_when_challenged() {
-        let mut d = DigestAuth::parse(r#"Digest realm="r", nonce="n", algorithm=SHA-256, qop="auth""#).unwrap();
+        let mut d =
+            DigestAuth::parse(r#"Digest realm="r", nonce="n", algorithm=SHA-256, qop="auth""#).unwrap();
         let h = d.header("GET", "/", "u", "p");
         assert!(h.ends_with(", algorithm=SHA-256"), "{h}");
         assert!(h.find("response=").unwrap() < h.find("qop=auth").unwrap(), "{h}");

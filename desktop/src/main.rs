@@ -20,9 +20,8 @@ fn main() -> eframe::Result {
 
 /// Az ablak (címsor, tálca) ikonja; az exe ikonját a build.rs ágyazza be.
 fn window_icon() -> egui::IconData {
-    let img = image::load_from_memory(include_bytes!("../assets/icon.png"))
-        .expect("assets/icon.png")
-        .to_rgba8();
+    let img =
+        image::load_from_memory(include_bytes!("../assets/icon.png")).expect("assets/icon.png").to_rgba8();
     let (width, height) = img.dimensions();
     egui::IconData { rgba: img.into_raw(), width, height }
 }
