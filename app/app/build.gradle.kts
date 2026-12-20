@@ -45,9 +45,12 @@ android {
 
     buildTypes {
         release {
+            // R8: zsugorítás + obfuszkálás + nem használt erőforrások kidobása.
+            // Keep szabályok: src/main/keepRules/rules.keep. Release buildet mindig próbáld ki!
             optimization {
-                enable = false
+                enable = true
             }
+            isShrinkResources = true
             if (hasReleaseKeystore) signingConfig = signingConfigs.getByName("release")
         }
     }
