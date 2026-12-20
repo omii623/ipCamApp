@@ -4,9 +4,9 @@
 //! előtt a VPS/SPS/PPS-sel – ezt a libavcodec közvetlenül, parser nélkül elfogadja.
 
 use eframe::egui::ColorImage;
-use ffmpeg_next as ff;
-use ff::util::format::Pixel;
 use ff::software::scaling;
+use ff::util::format::Pixel;
+use ffmpeg_next as ff;
 
 pub(super) struct HevcDecoder {
     dec: ff::decoder::Video,
@@ -65,8 +65,7 @@ impl HevcDecoder {
             return None;
         }
         if self.scaler.as_ref().is_none_or(|s| s.src != src) {
-            let ctx =
-                scaling::Context::get(src.0, w, h, Pixel::RGBA, w, h, scaling::Flags::BILINEAR).ok()?;
+            let ctx = scaling::Context::get(src.0, w, h, Pixel::RGBA, w, h, scaling::Flags::BILINEAR).ok()?;
             self.scaler = Some(Scaler { ctx, src, out: ff::frame::Video::empty() });
         }
         let s = self.scaler.as_mut()?;
