@@ -5,7 +5,7 @@ use crate::i18n::t;
 use crate::model::{self, Camera};
 use crate::stream::Status;
 use eframe::egui::{self, Color32, Rect, RichText, Sense, Vec2};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 impl IpCamApp {
     pub(super) fn central(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
@@ -103,6 +103,60 @@ impl IpCamApp {
         ui.advance_cursor_after_rect(area);
     }
 
+    // ---- teljes képernyő ----
+
+    /// Lebegő gombsor jobb felül teljes képernyőn (csak egérrel is ki lehessen lépni):
+    /// vissza az osztott nézetre (ha onnan nyílt a kamera) és kilépés a teljes képernyőből.
+    /// Csak az egér mozgatása után [OVERLAY_TIMEOUT]-ig, vagy amíg az egér fölötte van,
+    /// látszik; utána a gombsor és az egérmutató is eltűnik, hogy ne takarja a képet.
+    pub(super) fn fullscreen_overlay(&mut self, ctx: &egui::Context) {
+        if ctx.input(|i| i.pointer.delta() != Vec2::ZERO || i.pointer.any_pressed()) {
+            self.pointer_active = Instant::now();
+        }
+        let idle = self.pointer_active.elapsed();
+        if !overlay_visible(idle) {
+            // a nagyítás / húzás saját kurzorát és a nyitott (jobb klikkes) menüt nem zavarjuk
+            if !egui::Popup::is_any_open(ctx) && ctx.output(|o| o.cursor_icon == egui::CursorIcon::Default) {
+                ctx.set_cursor_icon(egui::CursorIcon::None);
+            }
+            return;
+        }
+        let back = self.from_grid && matches!(self.view, View::Single(_));
+        let resp = egui::Area::new(egui::Id::unique("fullscreen_overlay"))
+            .anchor(egui::Align2::RIGHT_TOP, Vec2::new(-12.0, 12.0))
+            .order(egui::Order::Foreground)
+            .show(ctx, |ui| {
+                egui::Frame::NONE
+                    .fill(Color32::from_black_alpha(170))
+                    .corner_radius(6.0)
+                    .inner_margin(6.0)
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            if back && ui.button(format!("⬅ {}", t("Osztott nézet", "Split view"))).clicked()
+                            {
+                                self.view = View::Grid;
+                            }
+                            let exit = ui
+                                .button(format!(
+                                    "✕ {}",
+                                    t("Kilépés a teljes képernyőből", "Exit full screen")
+                                ))
+                                .on_hover_text(t("Billentyűzettel: F11 vagy Esc", "Keyboard: F11 or Esc"));
+                            if exit.clicked() {
+                                self.set_fullscreen(ctx, false);
+                            }
+                        });
+                    });
+            });
+        if resp.response.contains_pointer() {
+            // amíg az egér a gombsoron van, ne tűnjön el
+            self.pointer_active = Instant::now();
+            ctx.request_repaint_after(OVERLAY_TIMEOUT);
+        } else {
+            ctx.request_repaint_after(OVERLAY_TIMEOUT.saturating_sub(idle));
+        }
+    }
+
     /// Egy csempe: kép, név felirat, állapot, kiemelés egér alatt.
     fn draw_tile(&mut self, ui: &egui::Ui, cam: &Camera, rect: Rect, hovered: bool) {
         let painter = ui.painter_at(rect);
@@ -133,6 +187,14 @@ impl IpCamApp {
 }
 
 // ---- segédfüggvények ----
+
+/// Ennyi ideig látszik a teljes képernyős gombsor az utolsó egérmozgás után.
+const OVERLAY_TIMEOUT: Duration = Duration::from_millis(2500);
+
+/// Látszik-e a teljes képernyős gombsor, ha az egér `idle` ideje nem mozdult.
+fn overlay_visible(idle: Duration) -> bool {
+    idle < OVERLAY_TIMEOUT
+}
 
 fn centered_hint(ui: &mut egui::Ui, text: &str) {
     ui.centered_and_justified(|ui| ui.label(RichText::new(text).weak()));
@@ -228,6 +290,14 @@ mod tests {
         assert_eq!(cells[0], Rect::from_min_size(pos2(0.0, 0.0), Vec2::new(200.0, 100.0)));
         assert_eq!(cells[3].min, pos2(204.0, 104.0));
         assert_eq!(grid_cells(area, 3, 1).len(), 3); // 1 oszlop, 3 sor
+    }
+
+    #[test]
+    fn overlay_hides_after_timeout() {
+        assert!(overlay_visible(Duration::ZERO));
+        assert!(overlay_visible(OVERLAY_TIMEOUT - Duration::from_millis(1)));
+        assert!(!overlay_visible(OVERLAY_TIMEOUT));
+        assert!(!overlay_visible(Duration::from_secs(60)));
     }
 
     #[test]
