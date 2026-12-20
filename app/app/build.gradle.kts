@@ -56,8 +56,8 @@ android {
         buildConfig = true
     }
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_11
-        targetCompatibility = JavaVersion.VERSION_11
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
     }
 }
 
@@ -71,10 +71,10 @@ dependencies {
     implementation(libs.androidx.media3.ui)
     implementation(libs.androidx.recyclerview)
     // QR-kód generálás és beolvasás (kamera megosztás két telefon között)
-    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
+    implementation(libs.zxing.android.embedded)
     testImplementation(libs.junit)
     // valódi org.json a unit tesztekhez (az android.jar stubja helyett)
-    testImplementation("org.json:json:20240303")
+    testImplementation(libs.org.json)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(libs.androidx.junit)
 }
