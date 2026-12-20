@@ -50,6 +50,9 @@ class MainActivity : AppCompatActivity() {
             prefs.edit().apply { if (value == null) remove(KEY_FILTER) else putString(KEY_FILTER, value) }.apply()
         }
 
+    // Android 17+: a hálózati műveletek előtt elkéri a helyi hálózati engedélyt
+    private val localNet = LocalNetworkGate(this)
+
     // A keresőből visszakapott kamerát előre kitöltve megnyitjuk a szerkesztőben
     private val discoverLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -92,8 +95,10 @@ class MainActivity : AppCompatActivity() {
 
         adapter = CameraAdapter(
             onClick = { cam ->
-                startActivity(Intent(this, ViewerActivity::class.java)
-                    .putExtra(ViewerActivity.EXTRA_ID, cam.id))
+                localNet.run {
+                    startActivity(Intent(this, ViewerActivity::class.java)
+                        .putExtra(ViewerActivity.EXTRA_ID, cam.id))
+                }
             },
             onLongClick = { cam -> showActions(cam) },
             onStartDrag = { holder -> touchHelper.startDrag(holder) },
@@ -149,11 +154,15 @@ class MainActivity : AppCompatActivity() {
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         when (item.itemId) {
-            R.id.action_discover -> discoverLauncher.launch(Intent(this, DiscoveryActivity::class.java))
-            R.id.action_grid -> startActivity(Intent(this, GridActivity::class.java).apply {
-                // az osztott nézet az épp kiválasztott csoportot mutatja
-                filter?.let { putExtra(GridActivity.EXTRA_GROUP, it) }
-            })
+            R.id.action_discover -> localNet.run {
+                discoverLauncher.launch(Intent(this, DiscoveryActivity::class.java))
+            }
+            R.id.action_grid -> localNet.run {
+                startActivity(Intent(this, GridActivity::class.java).apply {
+                    // az osztott nézet az épp kiválasztott csoportot mutatja
+                    filter?.let { putExtra(GridActivity.EXTRA_GROUP, it) }
+                })
+            }
             else -> return super.onOptionsItemSelected(item)
         }
         return true
@@ -542,11 +551,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         // (1) Kapcsolat tesztelése a beírt egy belépéssel – az eredményt ikon jelzi
-        testButton.setOnClickListener {
+        fun runTest() {
             val h = host.text.toString().trim()
             if (h.isEmpty()) {
                 android.widget.Toast.makeText(this, R.string.test_fill_host, android.widget.Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
+                return
             }
             val probe = Camera(
                 name = "", host = h,
@@ -582,6 +591,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }.start()
         }
+        testButton.setOnClickListener { localNet.run { runTest() } }
 
         val dialog = AlertDialog.Builder(this)
             .setTitle(if (existing == null) R.string.add_camera else R.string.edit_camera)

@@ -116,4 +116,7 @@
     <string name="scan_ports_too_many">At most %1$d ports can be given</string>
     <string name="scan_bad_ip">Invalid IP address: %1$s</string>
     <string name="passwords_locked">The password of %1$d camera(s) cannot be read on this phone (e.g. after switching phones or restoring). Edit these cameras and enter the password again.</string>
+    <string name="local_network_title">Local network permission</string>
+    <string name="local_network_denied">The cameras are reached on the local network, so the app needs the local network permission. Without it, live view, the connection test and camera search do not work.\n\nYou can grant it in the settings (Permissions → Nearby devices).</string>
+    <string name="local_network_open_settings">Settings</string>
 </resources>

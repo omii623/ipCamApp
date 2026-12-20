@@ -116,4 +116,7 @@
     <string name="scan_ports_too_many">Legfeljebb %1$d port adható meg</string>
     <string name="scan_bad_ip">Hibás IP cím: %1$s</string>
     <string name="passwords_locked">%1$d kamera jelszava nem olvasható ezen a telefonon (pl. telefonváltás vagy visszaállítás után). Szerkeszd ezeket a kamerákat, és add meg újra a jelszót.</string>
+    <string name="local_network_title">Helyi hálózati engedély</string>
+    <string name="local_network_denied">A kamerák a helyi hálózaton érhetők el, ezért az alkalmazásnak helyi hálózati engedély kell. Enélkül az élőkép, a kapcsolatteszt és a kamerakeresés nem működik.\n\nAz engedélyt a beállításokban adhatod meg (Engedélyek → Közeli eszközök).</string>
+    <string name="local_network_open_settings">Beállítások</string>
 </resources>
